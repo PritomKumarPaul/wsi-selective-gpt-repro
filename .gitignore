@@ -45,3 +45,19 @@ __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
 .DS_Store
+
+# Training-free benchmark and deployment artifacts
+embeddings/
+.cache/
+.venv/
+reports/
+*.qptiff
+*.part
+*.tmp
+*.zip
+*.bin
+*.tfrecord
+
+# Deployment samples are fetched locally; only the sample manifest is tracked.
+deployment/medpsy_wsi_laptop_demo/slides/*
+!deployment/medpsy_wsi_laptop_demo/slides/manifest.json

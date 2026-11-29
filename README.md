@@ -1,8 +1,14 @@
 # WSI Selective GPT: CAMELYON16 source release
 
-A source-only repository for reproducing our CAMELYON16 whole-slide-image (WSI) workflow: dataset download, tissue filtering and patch sampling, frozen CONCH-Z feature extraction, tumor-coverage MLP training, patch retrieval, quantized-encoder gate calibration, GPT classification, random-eight GPT baseline, and an optional CLAM-SB baseline.
+A source-only repository for evaluating binary metastatic carcinoma classification on CAMELYON16 whole-slide images (WSIs). It contains the supervised CONCH-Z + MLP workflow, two training-free alternatives, and a portable MedPsy demo.
 
-This repository contains **code and small download manifests only**. It does not contain WSI slides, masks, embeddings, model weights, GPT outputs, result caches, reports, or figures. Keep all such files outside this clone. The manifests under `code/legacy_repo/examples/` contain dataset object names/checksums, not image data.
+| Workflow | Start here |
+|---|---|
+| Supervised CONCH-Z + MLP with selective GPT calls | [Training and gated evaluation below](#reproduce-the-feature-cache-and-mlp-stages) |
+| Training-free MedGemma and MedPsy with GPT on every usable crop packet | [Benchmark setup and commands](code/training_free/README.md) |
+| One-slide or three-slide MedPsy deployment on a laptop | [Windows setup and demo commands](deployment/medpsy_wsi_laptop_demo/README.md) |
+
+The repository tracks source code, setup notes, and small download manifests with filenames and checksums. Download data and model weights locally. Keep slides, masks, embeddings, checkpoints, GPT outputs, reports, figures, and API credentials outside version control.
 
 There is no project-level `LICENSE` file because the team has not chosen a license for its own code. Decide that before making the repository public; the CAMELYON16 and gated CONCH-Z data/model terms still apply independently.
 
@@ -25,7 +31,9 @@ code/legacy_repo/       Shared WSI utilities, downloaders, feature preparation,
                         MLP training, validation, gate calibration, GPT runners
 code/legacy_repo/examples/  Small JSON download manifests (metadata only)
 code/experiments/      Prompt-similarity vs MLP retrieval comparison
+code/training_free/    MedGemma and MedPsy benchmarks with a shared CONCH-Z cache
 code/baselines/        Random-eight GPT and CLAM-SB baselines
+deployment/medpsy_wsi_laptop_demo/  Windows/Linux setup, downloader, and live demo
 scripts/               Safe helper for downloading gated CONCH-Z outside Git
 requirements.txt       Python dependencies; install PyTorch separately
 ```
@@ -43,6 +51,12 @@ python -m pip install -r requirements.txt
 ```
 
 OpenSlide's native runtime is supplied by `openslide-bin` on supported Linux wheels. GPU quantization uses CUDA integer matrix multiplication and requires a compatible NVIDIA GPU/PyTorch build. CPU-only users can run data preparation/training with the appropriate script flags, but the final W8A8 gate evaluation requires CUDA.
+
+## Training-free pipelines and laptop deployment
+
+The [training-free benchmark commands](code/training_free/README.md) rebuild each workflow from slides and pinned checkpoints without an MLP. MedGemma plans from the question and a slide thumbnail; MedPsy plans once from the question alone. Both use CONCH-Z to retrieve up to eight distinct crops and send crop images with their cue labels to GPT. The benchmark includes an offline two-slide check and supports reusing image embeddings across the two methods.
+
+The [laptop deployment guide](deployment/medpsy_wsi_laptop_demo/README.md) covers Windows GPU setup, checkpoint and sample downloads, and the one-slide offline check. Live mode accepts a local WSI and a question; the three-slide mode records per-slide and total time. The deployment regenerates image embeddings in memory for every run.
 
 ## Download CAMELYON16 outside this repository
 

@@ -1,0 +1,41 @@
+{
+  "source": "CAMELYON16 official test split",
+  "source_url": "https://camelyon16.grand-challenge.org/Data/",
+  "selection": "ascending TIFF file size, then filename; median is rank 65",
+  "cohort_size": 129,
+  "slides": [
+    {
+      "role": "smallest",
+      "file": "test_065.tif",
+      "sort_rank": 1,
+      "bytes": 448272450,
+      "dimensions_level0": [
+        77824,
+        53760
+      ],
+      "sha256": "a5335d5a9de6237d2f16f29cdcc1e2dc7d84dc6eaf45af32ea222703a1fd024f"
+    },
+    {
+      "role": "median",
+      "file": "test_121.tif",
+      "sort_rank": 65,
+      "bytes": 1664412750,
+      "dimensions_level0": [
+        97792,
+        221184
+      ],
+      "sha256": "486d02b99343296167e0054818a6c087d6d78ada437c148da19c9d7299830853"
+    },
+    {
+      "role": "largest",
+      "file": "test_069.tif",
+      "sort_rank": 129,
+      "bytes": 3665003187,
+      "dimensions_level0": [
+        212992,
+        103936
+      ],
+      "sha256": "a8a3400981f4cf4a5b2f1758d4d1114438344dd5c19e1875cb8e61ae7bcd0f79"
+    }
+  ]
+}
