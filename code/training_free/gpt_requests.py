@@ -277,7 +277,14 @@ GPT_PROMPT = (
 )
 
 
-def prepare_content(case, question, prompt):
+CROP_IDS_GPT_PROMPT = (
+    'Given the image crops, answer the question with YES or NO. In one or two short sentences, '
+    'explain what you saw and cite the crop IDs that most influenced your answer. '
+    'Return only the requested JSON.'
+)
+
+
+def prepare_content(case, question, prompt, *, include_cues=True):
     if not 1 <= len(case['patches']) <= len(PATCH_IDS):
         raise ValueError(f'{case["stem"]}: expected one to {len(PATCH_IDS)} patches for GPT.')
     content = [{'type': 'input_text', 'text': f'{prompt}\n\nQuestion: {question}'}]
@@ -290,7 +297,8 @@ def prepare_content(case, question, prompt):
                 raise ValueError(f'{case["stem"]} {patch_id}: invalid crop box.')
             crop = render_patch(slide, x, y, side, IMAGE_SIDE)
             item, digest = image_input(crop, 'high')
-            content.extend([{'type': 'input_text', 'text': f'{patch_id} — Search cue: {patch["search_cue"]}.'}, item])
+            label = f'{patch_id} — Search cue: {patch["search_cue"]}.' if include_cues else patch_id
+            content.extend([{'type': 'input_text', 'text': label}, item])
             images.append({'id': patch_id, 'size': list(crop.size), 'sha256': digest})
     return content, images
 

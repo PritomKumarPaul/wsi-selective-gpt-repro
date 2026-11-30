@@ -1,11 +1,11 @@
 # WSI Selective GPT: CAMELYON16 source release
 
-A source-only repository for evaluating binary metastatic carcinoma classification on CAMELYON16 whole-slide images (WSIs). It contains the supervised CONCH-Z + MLP workflow, two training-free alternatives, and a portable MedPsy demo.
+A source-only repository for evaluating binary metastatic carcinoma classification on CAMELYON16 whole-slide images (WSIs). The final comparison uses supervised CONCH-Z + MLP with gated GPT and training-free MedPsy with a generic GPT prompt. The repository also includes a portable MedPsy demo.
 
 | Workflow | Start here |
 |---|---|
 | Supervised CONCH-Z + MLP with selective GPT calls | [Training and gated evaluation below](#reproduce-the-feature-cache-and-mlp-stages) |
-| Training-free MedGemma and MedPsy with GPT on every usable crop packet | [Benchmark setup and commands](code/training_free/README.md) |
+| Training-free MedPsy with generic GPT and crop IDs | [Benchmark setup and commands](code/training_free/README.md) |
 | One-slide or three-slide MedPsy deployment on a laptop | [Windows setup and demo commands](deployment/medpsy_wsi_laptop_demo/README.md) |
 
 The repository tracks source code, setup notes, and small download manifests with filenames and checksums. Download data and model weights locally. Keep slides, masks, embeddings, checkpoints, GPT outputs, reports, figures, and API credentials outside version control.
@@ -31,7 +31,7 @@ code/legacy_repo/       Shared WSI utilities, downloaders, feature preparation,
                         MLP training, validation, gate calibration, GPT runners
 code/legacy_repo/examples/  Small JSON download manifests (metadata only)
 code/experiments/      Prompt-similarity vs MLP retrieval comparison
-code/training_free/    MedGemma and MedPsy benchmarks with a shared CONCH-Z cache
+code/training_free/    Training-free MedPsy benchmark and archived-crop replay
 code/baselines/        Random-eight GPT and CLAM-SB baselines
 deployment/medpsy_wsi_laptop_demo/  Windows/Linux setup, downloader, and live demo
 scripts/               Safe helper for downloading gated CONCH-Z outside Git
@@ -52,9 +52,9 @@ python -m pip install -r requirements.txt
 
 OpenSlide's native runtime is supplied by `openslide-bin` on supported Linux wheels. GPU quantization uses CUDA integer matrix multiplication and requires a compatible NVIDIA GPU/PyTorch build. CPU-only users can run data preparation/training with the appropriate script flags, but the final W8A8 gate evaluation requires CUDA.
 
-## Training-free pipelines and laptop deployment
+## MedPsy benchmark and laptop deployment
 
-The [training-free benchmark commands](code/training_free/README.md) rebuild each workflow from slides and pinned checkpoints without an MLP. MedGemma plans from the question and a slide thumbnail; MedPsy plans once from the question alone. Both use CONCH-Z to retrieve up to eight distinct crops and send crop images with their cue labels to GPT. The benchmark includes an offline two-slide check and supports reusing image embeddings across the two methods.
+The [MedPsy benchmark commands](code/training_free/README.md) rebuild retrieval from slides and pinned checkpoints and offer an offline smoke test. MedPsy generates visual search cues from the question and CONCH-Z selects up to eight distinct crops. GPT receives the question, a generic instruction, and crops labeled by ID. An archived-crop replay can verify and reuse the exact images from an earlier test run.
 
 The [laptop deployment guide](deployment/medpsy_wsi_laptop_demo/README.md) covers Windows GPU setup, checkpoint and sample downloads, and the one-slide offline check. Live mode accepts a local WSI and a question; the three-slide mode records per-slide and total time. The deployment regenerates image embeddings in memory for every run.
 

@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 import csv
 import fcntl
+from functools import partial
 import hashlib
 import json
 from math import isfinite
@@ -20,6 +21,7 @@ import numpy as np
 import openslide
 
 from gpt_requests import (
+    CROP_IDS_GPT_PROMPT,
     EXPLANATION_FORMAT, GPT_PROMPT, IMAGE_SIDE, MODEL, PATCH_IDS, PATCH_SIZE, atomic_json,
     dry_run, prepare_content, report_gpt, run_gpt,
 )
@@ -258,17 +260,22 @@ def run(args):
         packets = [case | {'patches': ranked[case['stem']]['patches'],
                            'citation_ids': PATCH_IDS[:len(ranked[case['stem']]['patches'])]}
                    for case in cases if case['stem'] in ranked]
-        config = {'model': MODEL, 'question': QUESTION, 'prompt': GPT_PROMPT, 'format': EXPLANATION_FORMAT,
+        gpt_prompt = GPT_PROMPT
+        prepare_packet = prepare_content
+        if args.gpt_prompt_style == 'crop-ids':
+            gpt_prompt = CROP_IDS_GPT_PROMPT
+            prepare_packet = partial(prepare_content, include_cues=False)
+        config = {'model': MODEL, 'question': QUESTION, 'prompt': gpt_prompt, 'format': EXPLANATION_FORMAT,
                   'max_output_tokens': 256, 'reasoning_effort': 'none', 'store': False,
                   'retrieval_sha256': hashlib.sha256(json.dumps(ranked, sort_keys=True).encode()).hexdigest()}
         if args.smoke_test:
-            dry_run(config, args.output, prepare_content=prepare_content, selected=packets)
+            dry_run(config, args.output, prepare_content=prepare_packet, selected=packets)
         else:
             def summarize(output, responses, _):
                 return report_gpt(output, responses, len(cases), ranked, skips)
 
             run_gpt(SimpleNamespace(output=args.output / 'gpt', budget_usd=args.budget_usd),
-                    packets, config, api_key=os.getenv('OPENAI_API_KEY') or None, prepare_content=prepare_content,
+                    packets, config, api_key=os.getenv('OPENAI_API_KEY') or None, prepare_content=prepare_packet,
                     save_report=summarize, continue_on_case_error=True)
 
 
@@ -278,6 +285,8 @@ def main():
     parser.add_argument('--data', type=Path, required=True, help='CAMELYON16 root with images, masks, and evaluation.')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--cache', type=Path, help='Optional shared image embeddings directory for both planners.')
+    parser.add_argument('--gpt-prompt-style', choices=('original', 'crop-ids'), default='original',
+                        help='Use the final generic GPT template with crop IDs and keep retrieval fixed.')
     parser.add_argument('--conch-model', type=Path, default=DEMO / 'models' / 'conch-z')
     parser.add_argument('--planner-model', type=Path)
     parser.add_argument('--device', default='cuda:0')
