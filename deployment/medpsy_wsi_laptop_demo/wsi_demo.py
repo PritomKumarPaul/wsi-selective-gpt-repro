@@ -38,13 +38,10 @@ PLANNER_PROMPT = (
     'Exclude definitions, disease names by themselves, clinical history, other stains, and conclusions. '
     'Use only a numbered list, with one short noun phrase per line. Stop after item 5.'
 )
-GPT_CONTEXT = (
-    'Each crop is labeled with the visual search cue used to retrieve it. Check what is visible in the '
-    'crop itself before drawing a conclusion. These crops cover selected regions of the slide.'
-)
-GPT_FORMAT = (
-    'Explain your answer in one or two short sentences using visible tissue features. Cite relevant '
-    'patch IDs, and cite at least one patch for YES. Return only the requested JSON.'
+GPT_PROMPT = (
+    'Given the image crops, answer the question with YES or NO. In one or two short sentences, '
+    'explain what you saw and cite the crop IDs that most influenced your answer. '
+    'Return only the requested JSON.'
 )
 
 
@@ -259,13 +256,7 @@ def rank_patches(scores):
 
 
 def make_request(slide, question, model, candidates, cues, scores, selected):
-    if question == QUESTION:
-        first = 'These are high-magnification H&E image crops from one lymph-node slide.'
-        decision = 'Answer YES if metastatic carcinoma is visibly present in a crop; otherwise answer NO.'
-    else:
-        first = 'These are high-magnification H&E image crops from one whole-slide image.'
-        decision = 'Answer YES if the supplied crops show the feature asked about; otherwise answer NO.'
-    prompt = f'{first} {GPT_CONTEXT} {decision} {GPT_FORMAT}\n\nQuestion: {question}'
+    prompt = f'{GPT_PROMPT}\n\nQuestion: {question}'
     content = [{'type': 'input_text', 'text': prompt}]
     patches = []
     for number, (index, cue) in enumerate(selected, 1):
@@ -277,7 +268,7 @@ def make_request(slide, question, model, candidates, cues, scores, selected):
             crop.save(buffer, format='JPEG', quality=95)
             encoded = base64.b64encode(buffer.getvalue()).decode('ascii')
         content.extend([
-            {'type': 'input_text', 'text': f'{patch_id} — Search cue: {cues[cue]}.'},
+            {'type': 'input_text', 'text': patch_id},
             {'type': 'input_image', 'detail': 'high', 'image_url': f'data:image/jpeg;base64,{encoded}'},
         ])
         patches.append({'id': patch_id, 'level0_x': x, 'level0_y': y, 'level0_size': PATCH_SIZE,
@@ -297,8 +288,10 @@ def make_request(slide, question, model, candidates, cues, scores, selected):
 def validate_preview(request, patches):
     inputs = request['input'][0]['content']
     images = [item for item in inputs if item['type'] == 'input_image']
-    if len(images) != len(patches) or len(inputs) != 1 + len(patches) * 2:
-        raise ValueError('Unaligned GPT image and cue counts.')
+    labels = [item.get('text') for item in inputs[1::2]]
+    if (len(images) != len(patches) or len(inputs) != 1 + len(patches) * 2
+            or labels != [patch['id'] for patch in patches]):
+        raise ValueError('Unaligned GPT image and crop IDs.')
     for image in images:
         with Image.open(BytesIO(base64.b64decode(image['image_url'].split(',', 1)[1], validate=True))) as decoded:
             decoded.load()

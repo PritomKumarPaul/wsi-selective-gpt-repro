@@ -1,6 +1,6 @@
 # MedPsy WSI deployment demo
 
-The demo takes a local H&E whole-slide image and a yes/no question. MedPsy generates visual search cues, CONCH-Z ranks slide crops, and GPT receives up to eight 512 × 512 crops with their cue labels. GPT returns a yes/no answer, a short visual explanation, and cited patch IDs. The demo records setup, per-slide inference, and GPT timing in JSON. The local encoder computes all image embeddings at runtime and keeps them in memory.
+The demo takes a local H&E whole-slide image and a yes/no question. MedPsy generates visual search cues, CONCH-Z ranks slide crops, and GPT receives the question and up to eight 512 × 512 crops labeled by ID. GPT returns a yes/no answer, a short visual explanation, and cited patch IDs. The demo records setup, per-slide inference, and GPT timing in JSON. The local encoder computes all image embeddings at runtime and keeps them in memory.
 
 ## Windows installation
 
@@ -96,4 +96,4 @@ python wsi_demo.py all --device cuda:0 --precision quantized
 
 The default backend selects an available device and precision. Use `--device cpu --precision fp32` for a CPU run, or reduce `--batch-size` from 8 to 4 if GPU memory is limited. Use `--medpsy-model` and `--conch-model` to reuse locally downloaded checkpoints. Outputs go to `results` unless you set `--output`. Timings exclude API key entry and separate shared model/cue setup from each slide's processing and GPT round trip.
 
-The default question and prompts were evaluated on CAMELYON16 H&E lymph-node slides. Manual mode accepts another yes/no question. Performance on other diseases or specimen types requires its own evaluation.
+The GPT instruction is the same for every question. The question comes from `--question`, the manual prompt, or the standard example in automatic mode. Search cues stay in the local timing JSON. The default question and prompts were evaluated on CAMELYON16 H&E lymph-node slides. Manual mode accepts another yes/no question. Performance on other diseases or specimen types requires its own evaluation.
