@@ -1,4 +1,4 @@
-# WSI Selective GPT
+# Edge-Deployed Whole Slide Image Classification with Selective GPT Querying
 
 Reproduce two binary CAMELYON16 whole-slide classification pipelines. The supervised pipeline ranks crops with a CONCH-Z feature MLP and selectively calls GPT. The training-free pipeline ranks crops using MedPsy cues and CONCH-Z, then sends GPT a question and ID-labeled crops. The same training-free pipeline is available in a local browser demo.
 
