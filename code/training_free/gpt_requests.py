@@ -303,6 +303,28 @@ def prepare_content(case, question, prompt, *, include_cues=True):
     return content, images
 
 
+def patch_reference_metrics(responses, local):
+    """Score each cited crop against the predicted label and saved tumor-mask overlap."""
+    labels = ('YES', 'NO')
+    correct, total = Counter(), Counter()
+    for name, row in responses.items():
+        answer = row['answer']
+        if answer not in labels:
+            continue
+        patches = local[name]['patches']
+        mask_hits = {patch_id: float(patch['tumor_mask_fraction']) > 0
+                     for patch_id, patch in zip(PATCH_IDS[:len(patches)], patches, strict=True)}
+        total[answer] += len(row['patch_ids'])
+        correct[answer] += sum(mask_hits[patch_id] == (answer == 'YES') for patch_id in row['patch_ids'])
+
+    def counts(hits, refs):
+        return {'correct_patch_ref': hits, 'all_patch_ref': refs, 'accuracy': hits / refs if refs else None}
+
+    return counts(sum(correct.values()), sum(total.values())) | {
+        'by_answer': {answer: counts(correct[answer], total[answer]) for answer in labels},
+    }
+
+
 def report_gpt(output, responses, planned, local, local_skips):
     summary = report(responses, planned)
     valid = {key: row for key, row in responses.items() if row['status'] == 'OK'}
@@ -312,6 +334,7 @@ def report_gpt(output, responses, planned, local, local_skips):
     summary.update({
         'accuracy': (tp + tn) / len(valid) if valid else None,
         'classification_coverage': len(valid) / planned,
+        'patch_reference_accuracy': patch_reference_metrics(valid, local),
         'skipped_local': local_skips,
         'skipped_gpt': {name: {'status': row['status'], 'reason': row['error']} for name, row in responses.items()
                         if row['status'] in SKIPPED_GPT_STATUSES},

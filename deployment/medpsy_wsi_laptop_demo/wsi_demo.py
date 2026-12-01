@@ -193,7 +193,7 @@ def load_conch(path, device, quantized):
     return encoder
 
 
-def sample_candidates(slide):
+def sample_candidates(slide, *, candidate_cap=CANDIDATE_CAP):
     width, height = slide.dimensions
     thumb = np.asarray(slide.get_thumbnail((2048, 2048)).convert('RGB'))
     hsv = cv2.cvtColor(thumb, cv2.COLOR_RGB2HSV)
@@ -221,7 +221,7 @@ def sample_candidates(slide):
     distances = np.full(len(eligible), np.inf)
     index = int(np.argmax(fractions))
     chosen = []
-    for _ in range(min(CANDIDATE_CAP, len(eligible))):
+    for _ in range(min(candidate_cap, len(eligible))):
         chosen.append(eligible[index])
         used[index] = True
         distances = np.minimum(distances, ((centers - centers[index]) ** 2).sum(axis=1))

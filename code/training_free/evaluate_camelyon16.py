@@ -36,6 +36,7 @@ from wsi_demo import (  # Import the same sampler, encoder, and MedPsy ranker as
 )
 
 MODEL_DIRS = {'medpsy': 'medpsy-1.7b', 'medgemma': 'medgemma-1.5-4b-it'}
+MEDPSY_CANDIDATE_CAP = 500
 
 
 def read_json(path):
@@ -80,7 +81,7 @@ def candidate_features(slide, case, encoder, device, args, model_stamp):
     started = perf_counter()
     path = args.cache / f'{case["stem"]}.npz'
     signature = {'slide': case['image_identity'], 'model': model_stamp, 'patch_size': PATCH_SIZE,
-                 'sampler': 'one_grid_50pct_spatial_v1', 'candidate_cap': CANDIDATE_CAP, 'dtype': 'W8A8',
+                 'sampler': 'one_grid_50pct_spatial_v1', 'candidate_cap': args.candidate_cap, 'dtype': 'W8A8',
                  'torch': str(torch.__version__), 'gpu': torch.cuda.get_device_name(device),
                  'batch_size': args.batch_size}
     if path.is_file():
@@ -91,7 +92,7 @@ def candidate_features(slide, case, encoder, device, args, model_stamp):
             eligible = int(archive['eligible'].item())
         cache_hit = True
     else:
-        candidates, eligible = sample_candidates(slide)
+        candidates, eligible = sample_candidates(slide, candidate_cap=args.candidate_cap)
         xy = np.asarray([(x, y) for x, y, _ in candidates], dtype=np.int64)
         vectors = encode_patches(slide, candidates, encoder, device, args.batch_size)
         with NamedTemporaryFile(dir=args.cache, suffix='.npz', delete=False) as handle:
@@ -104,7 +105,7 @@ def candidate_features(slide, case, encoder, device, args, model_stamp):
             finally:
                 temp.unlink(missing_ok=True)
         cache_hit = False
-    if vectors.shape != (len(xy), 768) or xy.shape != (len(xy), 2) or not 0 < len(xy) <= CANDIDATE_CAP:
+    if vectors.shape != (len(xy), 768) or xy.shape != (len(xy), 2) or not 0 < len(xy) <= args.candidate_cap:
         raise ValueError(f'{case["stem"]}: invalid CONCH-Z candidate dimensions.')
     return vectors, xy, eligible, cache_hit, perf_counter() - started
 
@@ -184,6 +185,7 @@ def write_retrieval_summary(output, ranked, skips, planned, shared_timing):
 
 
 def run(args):
+    args.candidate_cap = MEDPSY_CANDIDATE_CAP if args.planner == 'medpsy' else CANDIDATE_CAP
     args.data = args.data.resolve()
     args.output = args.output.resolve()
     args.cache = (args.cache or args.output / 'embeddings').resolve()
@@ -199,10 +201,15 @@ def run(args):
         definition = {'protocol': 'camelyon16_patches_only_v1', 'cases': cases, 'planner': args.planner,
                       'planner_identity': model_identity(args.planner_model), 'conch_identity': model_stamp,
                       'device': args.device, 'cache': str(args.cache), 'batch_size': args.batch_size,
-                      'smoke_test': args.smoke_test, 'gpt_model': MODEL, 'question': QUESTION}
+                      'smoke_test': args.smoke_test, 'gpt_model': MODEL, 'question': QUESTION,
+                      'candidate_cap': args.candidate_cap}
         run_file = args.output / 'run.json'
-        if run_file.is_file() and read_json(run_file) != definition:
-            raise ValueError('This output contains a different run configuration. Choose a new --output.')
+        if run_file.is_file():
+            saved_definition = read_json(run_file)
+            # Runs recorded before caps were stored used the demo default.
+            saved_definition.setdefault('candidate_cap', CANDIDATE_CAP)
+            if saved_definition != definition:
+                raise ValueError('This output contains a different run configuration. Choose a new --output.')
         atomic_json(run_file, definition)
 
         local_folder = args.output / 'local'
@@ -284,7 +291,7 @@ def main():
     parser.add_argument('--planner', choices=tuple(MODEL_DIRS), required=True)
     parser.add_argument('--data', type=Path, required=True, help='CAMELYON16 root with images, masks, and evaluation.')
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--cache', type=Path, help='Optional shared image embeddings directory for both planners.')
+    parser.add_argument('--cache', type=Path, help='Candidate embeddings directory. Use separate directories for different caps.')
     parser.add_argument('--gpt-prompt-style', choices=('original', 'crop-ids'), default='original',
                         help='Use the final generic GPT template with crop IDs and keep retrieval fixed.')
     parser.add_argument('--conch-model', type=Path, default=DEMO / 'models' / 'conch-z')

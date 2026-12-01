@@ -1,6 +1,6 @@
 # Edge-Deployed Whole Slide Image Classification with Selective GPT Querying
 
-Reproduce two binary CAMELYON16 whole-slide classification pipelines. The supervised pipeline ranks crops with a CONCH-Z feature MLP and selectively calls GPT. The training-free pipeline ranks crops using MedPsy cues and CONCH-Z, then sends GPT a question and ID-labeled crops. The same training-free pipeline is available in a local browser demo.
+Reproduce two binary CAMELYON16 whole-slide classification pipelines. The supervised pipeline ranks crops with a CONCH-Z feature MLP and selectively calls GPT. The training-free benchmark ranks up to 500 candidates using MedPsy cues and CONCH-Z, then sends GPT a question and up to eight ID-labeled crops. The local browser demo provides an interactive version of the training-free workflow.
 
 | Goal | Start here |
 |---|---|
@@ -154,10 +154,10 @@ python -m pip install bitsandbytes==0.48.2
 ```bash
 python code/training_free/evaluate_camelyon16.py --planner medpsy --gpt-prompt-style crop-ids \
   --data "$DATA_DIR" --planner-model "$MODELS_DIR/medpsy-1.7b" --conch-model "$MODELS_DIR/conch-z" \
-  --output "$WORK_DIR/medpsy-test" --gpt
+  --output "$WORK_DIR/medpsy-cap500-test" --gpt
 ```
 
-The [MedPsy benchmark guide](code/training_free/README.md) covers the offline smoke test and exact archived-crop replay. GPT responses can vary across live calls.
+The 500-candidate MedPsy run achieved 107/129 correct (82.9%) and 74.4% tumor F1. The benchmark summary also reports patch-reference accuracy as `correct_patch_ref / all_patch_ref`. GPT responses can vary across live calls. [Benchmark guide and citation scoring rules](code/training_free/README.md#patch-reference-accuracy)
 
 ## Additional validation and random-crop baseline
 
