@@ -109,7 +109,7 @@ def parse_cues(raw, thinking):
     return list(cues.values())[:5]
 
 
-def generate_cues(path, question, device, quantized):
+def generate_cues(path, question, device, quantized, *, check_cancel=None):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     started = perf_counter()
@@ -130,7 +130,19 @@ def generate_cues(path, question, device, quantized):
     prompt = f'{PLANNER_PROMPT}\n\nQuestion: {question}'
     best = []
     attempts = 0
+    kwargs = {}
+    if check_cancel is not None:
+        from transformers import StoppingCriteria, StoppingCriteriaList
+
+        class CancellationCheck(StoppingCriteria):
+            def __call__(self, input_ids, scores, **kwargs):
+                check_cancel()
+                return False
+
+        kwargs['stopping_criteria'] = StoppingCriteriaList([CancellationCheck()])
     try:
+        if check_cancel is not None:
+            check_cancel()
         modes = (True, False) if quantized else (False, True)
         for thinking in modes:
             attempts += 1
@@ -140,8 +152,11 @@ def generate_cues(path, question, device, quantized):
             with torch.inference_mode():
                 output = planner.generate(
                     **inputs, do_sample=False, max_new_tokens=2048 if thinking else 192,
-                    pad_token_id=tokenizer.pad_token_id, temperature=1.0, top_p=1.0, top_k=50, disable_compile=True,
+                    pad_token_id=tokenizer.pad_token_id, temperature=1.0, top_p=1.0, top_k=50,
+                    disable_compile=True, **kwargs,
                 )
+            if check_cancel is not None:
+                check_cancel()
             raw = tokenizer.decode(output[0, inputs['input_ids'].shape[1]:].cpu(), skip_special_tokens=not thinking)
             cues = parse_cues(raw, thinking)
             if len(cues) > len(best):
@@ -215,9 +230,11 @@ def sample_candidates(slide):
     return chosen, len(eligible)
 
 
-def encode_patches(slide, candidates, encoder, device, batch_size):
+def encode_patches(slide, candidates, encoder, device, batch_size, *, check_cancel=None, on_batch=None):
     batches = []
     for start in range(0, len(candidates), batch_size):
+        if check_cancel is not None:
+            check_cancel()
         images = [
             encoder.eval_transform(slide.read_region((x, y), 0, (PATCH_SIZE, PATCH_SIZE)).convert('RGB'))
             for x, y, _ in candidates[start:start + batch_size]
@@ -225,6 +242,8 @@ def encode_patches(slide, candidates, encoder, device, batch_size):
         with torch.inference_mode():
             batches.append(encoder.encode_image(torch.stack(images).to(device)).float().cpu().numpy())
         done = min(start + batch_size, len(candidates))
+        if on_batch is not None:
+            on_batch(done, len(candidates))
         if start == 0 or done == len(candidates) or done % max(64, batch_size) == 0:
             print(f'  Encoded {done}/{len(candidates)} patches.', flush=True)
     # Match the evaluated FP16 embedding-storage round trip in memory.
@@ -314,17 +333,25 @@ def read_answer(response, patches):
     return result
 
 
-def process_slide(path, question, cues, queries, encoder, device, client, args):
+def process_slide(path, question, cues, queries, encoder, device, client, args, *,
+                  on_stage=None, on_request=None, check_cancel=None, before_gpt=None):
+    progress = on_stage or (lambda *_: None)
     started = perf_counter()
     durations = {}
     with openslide.OpenSlide(str(path)) as slide:
         size = list(slide.dimensions)
+        progress(3, 'Filtering tissue and sampling the slide…')
         candidates, eligible = sample_candidates(slide)
         durations['sampling_seconds'] = perf_counter() - started
         phase = perf_counter()
-        features = encode_patches(slide, candidates, encoder, device, args.batch_size)
+        progress(4, 'Encoding candidate crops with CONCH-Z…')
+        on_batch = (lambda done, total: progress(4, f'Encoded {done} of {total} candidate crops…', done / total)
+                    ) if on_stage is not None else None
+        features = encode_patches(slide, candidates, encoder, device, args.batch_size,
+                                  check_cancel=check_cancel, on_batch=on_batch)
         durations['image_encoding_seconds'] = perf_counter() - phase
         phase = perf_counter()
+        progress(5, 'Selecting the top visual matches…')
         scores = normalize(features) @ queries.T
         selected = rank_patches(scores)
         durations['ranking_seconds'] = perf_counter() - phase
@@ -333,12 +360,19 @@ def process_slide(path, question, cues, queries, encoder, device, client, args):
         durations['request_preparation_seconds'] = perf_counter() - phase
     result = {'file': str(path), 'file_bytes': path.stat().st_size, 'dimensions_level0': size,
               'eligible_crops': eligible, 'candidates': len(candidates), 'patches': patches, 'seconds': durations}
+    if on_request is not None:
+        on_request(request, patches)
     if client is None:
+        progress(6, 'Checking the GPT request offline…')
         validate_preview(request, patches)
         result.update(status='OFFLINE_VERIFIED', gpt_calls=0)
         durations['gpt_seconds'] = None
     else:
         from openai import OpenAIError
+
+        progress(6, 'Asking GPT to review the selected crops…')
+        if before_gpt is not None:
+            before_gpt()
 
         phase = perf_counter()
         result['gpt_calls'] = 1

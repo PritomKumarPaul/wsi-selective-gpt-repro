@@ -56,7 +56,7 @@ hf auth login
 python prepare_models.py
 ~~~
 
-For the sample runs, first review the local storage requirement. The three TIFFs total 5.38 GiB and the model weights take about 5.3 GiB. Downloads and Python package installation may require additional temporary space.
+For the sample runs, first review the local storage requirement. The three TIFFs total 4.28 GiB and the model weights take about 5.3 GiB. Downloads and Python package installation may require additional temporary space.
 
 ~~~cmd
 python download_slides.py --plan
@@ -66,9 +66,31 @@ python download_slides.py --plan
 python download_slides.py
 ~~~
 
-The downloader writes the slides into the ignored local `slides` directory and verifies their checksums against the demo manifest. If you already have the TIFFs, put or link them under `slides` with the source filenames. The selected test slides are `test_065.tif` (smallest by file size), `test_121.tif` (median), and `test_069.tif` (largest). The repository tracks [their metadata and checksums](slides/manifest.json). To use a slide you already have at another path, go directly to manual mode. [CAMELYON16 data](https://camelyon16.grand-challenge.org/Data/)
+The downloader writes the slides into the ignored local `slides` directory and verifies their checksums. If you already have the TIFFs, put or link them under `slides` with their original filenames, or choose them directly in the demo. [Slide metadata and checksums](slides/manifest.json) · [CAMELYON16 data](https://camelyon16.grand-challenge.org/Data/)
 
-## Run the pipeline
+| Demo slide | Official reference label | File size |
+|---|---|---:|
+| `test_065.tif` | Tumor | 427.5 MiB |
+| `test_062.tif` | Normal | 455.4 MiB |
+| `test_069.tif` | Tumor | 3.41 GiB |
+
+## Run in your browser
+
+Start the local app in offline mode to check slide preview, cue generation, crop retrieval, and the outgoing request without API usage.
+
+~~~cmd
+python web_demo.py --device cuda:0 --precision quantized --open
+~~~
+
+To enable live GPT calls, use the following command. It uses your existing `OPENAI_API_KEY` environment variable or asks for the key with hidden input.
+
+~~~cmd
+python web_demo.py --device cuda:0 --precision quantized --live --open
+~~~
+
+The app opens with an empty slide preview. Choose **Choose a file** or **Local path**, preview the slide, enter a yes/no question, and select **Confirm & run**. In live mode, select **Ask GPT** to enable the API call for that run. The app shows the current step and elapsed time. **Cancel review** stops local work between processing batches. Once a GPT request has been submitted, allow it to finish before starting another review. The result shows selected crops, the answer, and any cited crop IDs. PNG and JSON exports are available in the app, and finished results are written under `runs/`.
+
+## Run from the command line
 
 **Smoke test on the smallest sample.** This runs fresh cue generation, WSI sampling, encoding, and ranking, then checks the GPT packet locally. It needs zero GPT calls.
 

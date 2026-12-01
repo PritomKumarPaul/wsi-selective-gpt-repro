@@ -1,46 +1,23 @@
-# WSI Selective GPT: CAMELYON16 source release
+# WSI Selective GPT
 
-A source-only repository for evaluating binary metastatic carcinoma classification on CAMELYON16 whole-slide images (WSIs). The final comparison uses supervised CONCH-Z + MLP with gated GPT and training-free MedPsy with a generic GPT prompt. The repository also includes a portable MedPsy demo.
+Reproduce two binary CAMELYON16 whole-slide classification pipelines. The supervised pipeline ranks crops with a CONCH-Z feature MLP and selectively calls GPT. The training-free pipeline ranks crops using MedPsy cues and CONCH-Z, then sends GPT a question and ID-labeled crops. The same training-free pipeline is available in a local browser demo.
 
-| Workflow | Start here |
+| Goal | Start here |
 |---|---|
-| Supervised CONCH-Z + MLP with selective GPT calls | [Training and gated evaluation below](#reproduce-the-feature-cache-and-mlp-stages) |
-| Training-free MedPsy with generic GPT and crop IDs | [Benchmark setup and commands](code/training_free/README.md) |
-| One-slide or three-slide MedPsy deployment on a laptop | [Windows setup and demo commands](deployment/medpsy_wsi_laptop_demo/README.md) |
+| Build the MLP patch dataset, train the ranker, and run gated evaluation | [Steps 1–6](#1-set-up-the-environment) |
+| Run training-free MedPsy evaluation | [MedPsy benchmark guide](code/training_free/README.md) |
+| Run the Windows or Linux browser demo | [Deployment guide](deployment/medpsy_wsi_laptop_demo/README.md) |
 
-The repository tracks source code, setup notes, and small download manifests with filenames and checksums. Download data and model weights locally. Keep slides, masks, embeddings, checkpoints, GPT outputs, reports, figures, and API credentials outside version control.
+The tracked files contain source, documentation, and small download manifests. Slides, annotations, model weights, generated crops, caches, and API credentials belong in local storage. Follow the dataset and model access terms.
 
-There is no project-level `LICENSE` file because the team has not chosen a license for its own code. Decide that before making the repository public; the CAMELYON16 and gated CONCH-Z data/model terms still apply independently.
+## 1. Set up the environment
 
-## Current workflow
+Clone the repository and run the benchmark commands from its root in a Linux shell. Use an NVIDIA GPU with a compatible driver for the CUDA W8A8 calibration and test. The example pins the PyTorch and TorchVision pair used by the pipeline, with other Python dependencies in `requirements.txt`.
 
-1. **Get the data and model separately.** CAMELYON16 images/masks are downloaded to a data directory outside this repository. CONCH-Z is a gated Hugging Face model; each user must obtain access and download it separately.
-2. **Prepare local features.** `patch_fraction_regression.py prepare` samples training patches with mask-aware positive-patch enrichment, reads native mask pixels to create coverage labels, and stores CONCH-Z embeddings and metadata in an external cache. No image crops are cached.
-3. **Train the MLP head.** `train_patch_neural_head.py fit --head mlp` trains the regression head from cached embeddings. CONCH-Z stays frozen. Its cache/checkpoint are local artifacts, not Git files.
-4. **Evaluate retrieval.** `validation_low_tissue_mlp_retrieval.py` and `compare_prompt_mlp_retrieval_validation.py` evaluate ranked crops against masks on validation. Masks are used for training labels and post-ranking retrieval evaluation; they are not an inference-time signal.
-5. **Calibrate the edge-oriented gate.** `recalibrate_quantized_mlp_gate.py` recalculates validation features with W8A8 quantized CONCH-Z visual linear layers, applies the already-trained FP32 MLP, and saves a validation gate. The MLP is not quantized or retrained.
-6. **Run end to end.** `final_test_quantized_gate_top8_gpt.py` samples test candidates, encodes/ranks them, applies the validation gate, sends top-eight images to GPT when called, asks for the API key interactively, and saves resumable results outside the repository.
-7. **Compare a random baseline.** `random8_gpt_baseline.py` samples eight crops uniformly from all eligible crops (no 500-candidate cap) and calls GPT on every slide. Its default 3 seeds mean 387 billable requests on the 129-slide mirror test split. Use only when that cost is intended; it has a $6 preflight budget guard.
-
-The included CLAM-SB code is an optional, separate baseline. Its feature extraction/training can be long; prior run outputs are deliberately not included.
-
-## Repository layout
-
-```text
-code/legacy_repo/       Shared WSI utilities, downloaders, feature preparation,
-                        MLP training, validation, gate calibration, GPT runners
-code/legacy_repo/examples/  Small JSON download manifests (metadata only)
-code/experiments/      Prompt-similarity vs MLP retrieval comparison
-code/training_free/    Training-free MedPsy benchmark and archived-crop replay
-code/baselines/        Random-eight GPT and CLAM-SB baselines
-deployment/medpsy_wsi_laptop_demo/  Windows/Linux setup, downloader, and live demo
-scripts/               Safe helper for downloading gated CONCH-Z outside Git
-requirements.txt       Python dependencies; install PyTorch separately
+```bash
+git clone https://github.com/PritomKumarPaul/wsi-selective-gpt-repro.git
+cd wsi-selective-gpt-repro
 ```
-
-## Environment setup
-
-The reference experiments used Python 3.11, PyTorch 2.5.1+cu121, Transformers 4.57.6, and the pinned packages in `requirements.txt`. Install a PyTorch/torchvision build matching your system first. For the reference CUDA 12.1 environment:
 
 ```bash
 python3.11 -m venv .venv
@@ -50,116 +27,160 @@ python -m pip install torch==2.5.1 torchvision==0.20.1 --index-url https://downl
 python -m pip install -r requirements.txt
 ```
 
-OpenSlide's native runtime is supplied by `openslide-bin` on supported Linux wheels. GPU quantization uses CUDA integer matrix multiplication and requires a compatible NVIDIA GPU/PyTorch build. CPU-only users can run data preparation/training with the appropriate script flags, but the final W8A8 gate evaluation requires CUDA.
-
-## MedPsy benchmark and laptop deployment
-
-The [MedPsy benchmark commands](code/training_free/README.md) rebuild retrieval from slides and pinned checkpoints and offer an offline smoke test. MedPsy generates visual search cues from the question and CONCH-Z selects up to eight distinct crops. GPT receives the question, a generic instruction, and crops labeled by ID. An archived-crop replay can verify and reuse the exact images from an earlier test run.
-
-The [laptop deployment guide](deployment/medpsy_wsi_laptop_demo/README.md) covers Windows GPU setup, checkpoint and sample downloads, and the one-slide offline check. Live mode accepts a local WSI and a question; the three-slide mode records per-slide and total time. The deployment regenerates image embeddings in memory for every run.
-
-## Download CAMELYON16 outside this repository
-
-The full pinned public-mirror manifest describes roughly 762 GB of files. Do not run the full download unless you have storage and time for it. These scripts support plan/status/stop/resume/verify operations; check their `--help` before starting a large transfer. Set an external destination explicitly:
+Pick local paths with enough disk space. Use the same variables in the following commands.
 
 ```bash
-DATA_DIR="${HOME}/data/camelyon16_full"
-python code/legacy_repo/download_camelyon16_full.py --start --dest "$DATA_DIR"
+WORK_DIR="$HOME/wsi-reproduction"
+DATA_DIR="$WORK_DIR/camelyon16"
+MODELS_DIR="$WORK_DIR/models"
+CACHE_DIR="$WORK_DIR/mlp-patches"
+GATE_DIR="$WORK_DIR/mlp-validation-gate"
+```
+
+## 2. Download CAMELYON16
+
+The [CAMELYON16 data](https://camelyon16.grand-challenge.org/Data/) downloader uses a pinned public-mirror manifest. A full download takes about 762 GB. Use the full data for the 200-slide MLP training split, 50-slide development-validation split, and 129-slide official test split. If you already have the same mirror layout, point `DATA_DIR` at it.
+
+```bash
+python code/legacy_repo/download_camelyon16_full.py --start --dest "$DATA_DIR" --workers 4
+```
+
+The command starts a background download. Check progress and wait for completion before preparing patches.
+
+```bash
 python code/legacy_repo/download_camelyon16_full.py --status --dest "$DATA_DIR"
-python code/legacy_repo/download_camelyon16_full.py --stop --dest "$DATA_DIR"
+```
+
+Run verification after completion if you want to recheck the downloaded files.
+
+```bash
 python code/legacy_repo/download_camelyon16_full.py --verify --dest "$DATA_DIR"
 ```
 
-For a smaller development subset, use `download_camelyon16_subset.py --help` and its plan/download/status/stop/verify modes. Do not place the dataset under this repository. The full-data script also includes the earlier subset/expansion download modules because they provide shared checksum and resume helpers.
+To interrupt a download, use `--stop --dest "$DATA_DIR"`. The next `--start` keeps validated files and resumes the remaining work. The pipeline uses the mirror's `images/`, `masks/`, `annotations/`, `evaluation/reference.csv`, and `README.md` with the annotation-completeness list. The [MedPsy guide](code/training_free/README.md) also has commands for a two-slide smoke subset and a test-only download.
 
-## Get gated CONCH-Z outside this repository
+## 3. Download the Hugging Face models
 
-Request/accept access to [MahmoodLab/CONCH-Z on Hugging Face](https://huggingface.co/MahmoodLab/CONCH-Z) with your own account, then authenticate the Hugging Face CLI. The helper pins the model revision and refuses to save weights inside the clone:
+Request access to [CONCH-Z](https://huggingface.co/MahmoodLab/CONCH-Z), sign in, and download the pinned CONCH-Z and [MedPsy](https://huggingface.co/qvac/MedPsy-1.7B) checkpoints. Use `--model conch` when running only the MLP workflow.
 
 ```bash
 hf auth login
-CONCHZ_MODEL_DIR="${HOME}/models/conch-z" ./scripts/download_conchz.sh
 ```
 
-The model is gated and carries its own academic-use terms. Do not redistribute its weights. They are not included here.
+```bash
+python deployment/medpsy_wsi_laptop_demo/prepare_models.py --models-dir "$MODELS_DIR"
+```
 
-## Reproduce the feature-cache and MLP stages
+The checkpoint directories are `$MODELS_DIR/conch-z` and `$MODELS_DIR/medpsy-1.7b`. The model preparation script pins their revisions.
 
-For the full rationale and step-by-step description of the two-grid sampler, mask-derived coverage targets, loss weighting, and MLP fitting procedure, see [`docs/patch_coverage_mlp_training.md`](docs/patch_coverage_mlp_training.md).
+## 4. Build the sampler and extract the MLP patch dataset
 
-Set paths to your external dataset, downloaded model, and local cache. The cache defaults to mask-aware patch-fraction regression: it samples positive patches using annotations during training, uses native mask pixels as coverage targets, and uses the selected split to train/evaluate. Validation/test sampling is mask-blind.
+The patch preparation script creates the slide-level split before sampling crops. It excludes 20 development slides with incomplete tumor annotations, leaving 200 training and 50 validation slides. The plan command checks the split and required paths.
 
 ```bash
-DATA_DIR="${HOME}/data/camelyon16_full"
-MODEL_DIR="${HOME}/models/conch-z"
-CACHE_DIR="${HOME}/wsi_patch_fraction_cache_v1"
-
 python code/legacy_repo/patch_fraction_regression.py plan \
-  --data "$DATA_DIR" --model "$MODEL_DIR" --output "$CACHE_DIR"
+  --data "$DATA_DIR" --model "$MODELS_DIR/conch-z" --output "$CACHE_DIR"
+```
+
+Run the sampler and encoder to produce the intermediate patch dataset.
+
+```bash
 python code/legacy_repo/patch_fraction_regression.py prepare \
-  --data "$DATA_DIR" --model "$MODEL_DIR" --output "$CACHE_DIR" \
+  --data "$DATA_DIR" --model "$MODELS_DIR/conch-z" --output "$CACHE_DIR" \
+  --seed 42 --positives 64 --negatives 64 --val-candidates 256 \
   --device cuda:0 --batch-size 8
+```
+
+The sampler estimates tissue on a thumbnail using HSV and morphological opening and closing. Training uses two 1024 × 1024 level-0 grids starting at `(0, 0)` and `(512, 512)`. It draws up to 64 zero-overlap crops per slide from grid positions with at least 50% estimated tissue. On tumor-positive training slides, a separate contour-guided pass adds up to 64 mask-overlapping crops. Development-validation locations come from the tissue-filtered grid, with a spatial shortlist of up to 256 candidates selected before reading the mask. Frozen FP32 CONCH-Z encodes each crop after its evaluation transform to 448 × 448. The fraction of annotated tumor pixels in the native crop is the MLP regression target.
+
+| Artifact | Content |
+|---|---|
+| `$CACHE_DIR/manifest.json` | Slide split, labels, input model and sampler settings |
+| `$CACHE_DIR/features/<slide>.npz` | `features` (768-D embedding per crop), `xy` (level-0 coordinates), `fraction` (tumor-mask coverage), and metadata |
+
+The cache is the derived patch dataset used to train the MLP. `prepare` resumes from completed slide caches. Inspect its counts with:
+
+```bash
+python code/legacy_repo/inspect_mlp_patch_dataset.py --cache "$CACHE_DIR"
+```
+
+To see the actual sampled images for a slide, export a few crops and their coordinate/coverage CSV. Use a new output directory.
+
+```bash
+python code/legacy_repo/inspect_mlp_patch_dataset.py --cache "$CACHE_DIR" \
+  --slide tumor_081 --export-dir "$WORK_DIR/patch-preview" --limit 8
+```
+
+See the [training details](docs/patch_coverage_mlp_training.md) for tissue filtering, mask coverage, and the split protocol.
+
+## 5. Train the MLP and calibrate the GPT gate
+
+Fit the `768 → 128 → 32 → 1` regression head from the saved embeddings. An inner 160/40 slide split selects the epoch count, then the code refits the MLP on all 200 training slides. The loss is slide-balanced weighted MSE on tumor-mask coverage.
+
+```bash
 python code/legacy_repo/train_patch_neural_head.py fit --head mlp \
   --cache "$CACHE_DIR" --output "$CACHE_DIR/neural_mlp_seed42" --device cpu
 ```
 
-`prepare` performs the expensive CONCH-Z image encoding. `fit` uses those cached features and does not run CONCH-Z again. Do not commit `$CACHE_DIR`; it contains embeddings, trained weights, and annotation-derived metadata. If rebuilding a different split/configuration, use a new cache path rather than mixing runs.
+The output includes `model.pt` with the head and feature scaler, `run_config.json`, and validation results. Keep the `neural_mlp_seed42` path for the next two stages.
 
-## Validation retrieval and gate calibration
+Calibrate the gate on the 50 development-validation slides using the inference sampler: one origin-aligned 1024-pixel grid, at least 50% estimated tissue, and up to 500 spatially distributed crops. This computes the maximum raw MLP score per slide using W8A8 CONCH-Z image features and the trained FP32 MLP.
 
 ```bash
-python code/legacy_repo/validation_low_tissue_mlp_retrieval.py plan \
-  --training "$CACHE_DIR" --output "${HOME}/wsi_validation_low_tissue_retrieval_v1"
-python code/legacy_repo/validation_low_tissue_mlp_retrieval.py run \
-  --training "$CACHE_DIR" --output "${HOME}/wsi_validation_low_tissue_retrieval_v1" \
-  --device cuda:0 --batch-size 8
 python code/legacy_repo/recalibrate_quantized_mlp_gate.py \
-  --training "$CACHE_DIR" --output "${HOME}/mlp_validation_gate_quantized_v1" \
-  --device cuda:0 --batch-size 8
+  --training "$CACHE_DIR" --output "$GATE_DIR" --device cuda:0 --batch-size 8
 ```
 
-The prompt-vs-MLP comparison can be run after its required validation feature cache exists:
+Keep `gate.json`, `config.json`, and `scores.csv` together. Calibration uses the development-validation labels and makes zero GPT calls.
 
-```bash
-python code/experiments/compare_prompt_mlp_retrieval_validation.py \
-  --training-cache "$CACHE_DIR" \
-  --feature-cache "${HOME}/wsi_validation_low_tissue_retrieval_v1" \
-  --prompts code/legacy_repo/prompts_camelyon16.json \
-  --output "${HOME}/retrieval_prompt_vs_mlp_validation" --device cpu
-```
+## 6. Evaluate on the official test split
 
-The prompt comparison is a retrieval experiment; it does not call GPT. The all-GPT validation runners are `validation_fp32_mlp_always_gpt.py` and `validation_fp32_zeroshot_always_gpt.py`; inspect `--help` and the cost guard before using them.
-
-## End-to-end GPT test and random-eight baseline
-
-The following test runner processes the full mirror test split. It uses the validation gate, quantized CONCH-Z visual linears, the unquantized FP32 MLP head, top eight crops, and an interactive hidden API-key prompt. It makes billable requests for slides that pass the gate. Outputs and cached GPT responses are written to the specified external run directory. This runner does not currently have a hard dollar-budget cap; review the estimated call count and account budget before starting it. The random-eight runner separately includes a $6 preflight guard.
+The gated MLP evaluates 129 test slides. Slides above the validation cutoff send GPT the top eight image crops. This is a live, billable evaluation that prompts for the OpenAI key in the terminal. It saves resumable results in the requested output directory.
 
 ```bash
 python code/legacy_repo/final_test_quantized_gate_top8_gpt.py \
-  --training "$CACHE_DIR" --data "$DATA_DIR" \
-  --gate-file "${HOME}/mlp_validation_gate_quantized_v1/gate.json" \
-  --output "${HOME}/wsi_test_quantized_runtime_gpt_v1" \
-  --device cuda:0 --batch-size 8
+  --training "$CACHE_DIR" --data "$DATA_DIR" --gate-file "$GATE_DIR/gate.json" \
+  --output "$WORK_DIR/mlp-test" --device cuda:0 --batch-size 8
 ```
 
-The random-eight baseline makes fresh GPT calls for every slide, for each seed. It is intentionally not a selective-call run and does not use CONCH-Z/MLP or a candidate cap. Its API budget guard defaults to $6, but a single request can exceed the per-call reserve if actual usage differs.
+Read `summary.json` for aggregate metrics and `per_slide.csv` for decisions, scores, and timing.
+
+For the training-free MedPsy comparison on the same split, install the quantization extra and run the generic crop-ID prompt configuration:
+
+```bash
+python -m pip install bitsandbytes==0.48.2
+```
+
+```bash
+python code/training_free/evaluate_camelyon16.py --planner medpsy --gpt-prompt-style crop-ids \
+  --data "$DATA_DIR" --planner-model "$MODELS_DIR/medpsy-1.7b" --conch-model "$MODELS_DIR/conch-z" \
+  --output "$WORK_DIR/medpsy-test" --gpt
+```
+
+The [MedPsy benchmark guide](code/training_free/README.md) covers the offline smoke test and exact archived-crop replay. GPT responses can vary across live calls.
+
+## Additional validation and random-crop baseline
+
+For the matched MLP versus prompt-similarity validation study, first build the FP32 validation cache, then score both rankers on the same 500-cap, 50%-tissue shortlist.
+
+```bash
+python code/legacy_repo/validation_low_tissue_mlp_retrieval.py run \
+  --training "$CACHE_DIR" --output "$WORK_DIR/validation-retrieval" --device cuda:0 --batch-size 8
+```
+
+```bash
+python code/experiments/compare_prompt_mlp_retrieval_validation.py \
+  --training-cache "$CACHE_DIR" --feature-cache "$WORK_DIR/validation-retrieval" \
+  --prompts code/legacy_repo/prompts_camelyon16.json --output "$WORK_DIR/prompt-vs-mlp" --device cpu
+```
+
+The optional random-eight baseline samples eight eligible crops per slide and calls GPT for each of the default three seeds. It has a $6 estimated-usage guard and can make up to 387 calls.
 
 ```bash
 python code/baselines/random8_gpt_baseline.py \
-  --data "$DATA_DIR" --output "${HOME}/random8_gpt" --seeds 1 2 3
+  --data "$DATA_DIR" --output "$WORK_DIR/random8-gpt" --seeds 1 2 3
 ```
 
-Both GPT scripts prompt for the key without echoing it; keys are not stored in run records. Review the prompts, intended slide split, and expected request count before running. Never commit run output, logs, API keys, or `.env` files.
+## Local browser deployment
 
-## Optional CLAM-SB baseline
-
-`code/baselines/clam_sb_baseline.py` implements the slide-level CLAM-SB-style MIL baseline over frozen CONCH-Z patch features. `clam_parallel_run.py` schedules extraction workers across chosen GPU IDs. The run requires the split manifest from the training cache, external WSI/model paths, and substantial disk/time. Read `--help` and the script docstrings before launching; prior cache/results are not bundled.
-
-## Important scope notes
-
-- Project task: binary CAMELYON16 slide classification and retrieval of patches overlapping annotated metastasis.
-- The feature encoder is frozen CONCH-Z; the learned component is an MLP regression head trained to predict annotated tumor-pixel fraction in a crop.
-- Masks are used as training targets and for offline retrieval evaluation, not as inputs to test-time sampling or GPT.
-- CONCH-Z gets RGB 1024×1024 level-0 crops through its own evaluation transform to 448×448 before encoding. GPT gets resized 512×512 crops.
-- The random-eight baseline and the gated MLP pipeline have different sampling and call protocols; their accuracies are not a perfectly controlled head-to-head comparison.
-- This is an exploratory academic project, not a clinically validated diagnostic system. Follow CAMELYON16 and CONCH-Z terms.
+The [deployment guide](deployment/medpsy_wsi_laptop_demo/README.md) covers Windows Conda and CUDA setup, sample downloads, the CLI, and the browser app. In the browser you can preview a slide from a file picker or path, confirm a question, track progress, inspect GPT-cited crops, and save a result PNG and JSON.

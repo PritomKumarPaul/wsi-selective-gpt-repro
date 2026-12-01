@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Whole-slide review</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="page header-inner">
+      <h1>Whole-slide review</h1>
+      <span id="mode" class="mode">Local workspace</span>
+    </div>
+  </header>
+
+  <main class="page workspace">
+    <aside class="panel controls">
+      <h2>Review a slide</h2>
+      <form id="run-form">
+        <fieldset>
+          <legend>Whole-slide image</legend>
+          <label class="option">
+            <input type="radio" name="source" value="upload" checked>
+            <span>Choose a file</span>
+          </label>
+          <div class="source-detail" id="upload-fields">
+            <label class="visually-hidden" for="slide-file">Whole-slide file</label>
+            <input id="slide-file" type="file" accept=".tif,.tiff,.svs,.ndpi,.scn,.vms,.vmu,.bif,.qptiff">
+          </div>
+          <label class="option">
+            <input type="radio" name="source" value="path">
+            <span>Enter a local path</span>
+          </label>
+          <div class="source-detail" id="path-fields" hidden>
+            <label class="visually-hidden" for="slide-path">Path to the whole-slide file</label>
+            <input id="slide-path" type="text" placeholder="C:\Slides\sample.tif" spellcheck="false">
+          </div>
+        </fieldset>
+        <div class="preview-actions">
+          <button id="preview-button" class="secondary" type="button" disabled>Preview slide</button>
+          <button id="clear-button" class="secondary" type="button" disabled>Clear slide</button>
+        </div>
+
+        <div class="question-field">
+          <label for="question">Yes/no question</label>
+          <textarea id="question" rows="4" maxlength="1000" required spellcheck="true"></textarea>
+        </div>
+        <div id="gpt-options" hidden>
+          <label class="option gpt-option"><input type="checkbox" id="ask-gpt"> <span>Ask GPT</span></label>
+          <small class="help">Sends the selected crops and question in one billable request.</small>
+        </div>
+        <button id="submit" class="primary" type="submit" disabled>Confirm &amp; run</button>
+        <div id="progress-panel" class="progress-panel" hidden>
+          <div class="progress-meta"><span id="progress-note"></span><span id="elapsed"></span></div>
+          <progress id="progress-bar" max="7" value="0" aria-label="Review progress"></progress>
+          <div class="progress-meta"><span id="gpt-elapsed"></span></div>
+          <button id="cancel-button" class="secondary cancel-button" type="button" hidden>Cancel review</button>
+        </div>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
+      </form>
+    </aside>
+
+    <section class="review" aria-label="Slide review">
+      <article id="empty" class="panel empty">
+        <div><h2 id="preview-name">Preview a slide</h2><p id="preview-meta">Choose a source to show its whole-slide thumbnail.</p></div>
+        <button id="preview-image-button" class="image-button" type="button" hidden>
+          <img id="slide-preview" alt="">
+        </button>
+      </article>
+
+      <div id="result" hidden>
+        <div class="result-heading">
+          <div><h2 id="result-title"></h2><p id="result-question"></p></div>
+          <div class="downloads">
+            <button id="new-review" class="secondary" type="button">New review</button>
+            <a id="summary-link" class="secondary" download="wsi-summary.png">Download PNG</a>
+            <a id="json-link" class="secondary" download="wsi-result.json">Download JSON</a>
+          </div>
+        </div>
+
+        <div class="overview-row">
+          <article class="panel overview">
+            <h3>Slide overview</h3>
+            <button id="overview-button" type="button" class="image-button">
+              <img id="overview" alt="Slide overview with markers for the selected crops">
+            </button>
+            <p id="overview-caption" class="meta"></p>
+          </article>
+          <article class="panel response">
+            <div class="response-title"><h3>GPT output</h3><span id="answer" class="answer"></span></div>
+            <p id="explanation"></p>
+            <p id="citations" class="citations"></p>
+            <h3 class="cue-heading">MedPsy search cues</h3>
+            <ol id="cues"></ol>
+          </article>
+        </div>
+
+        <div class="crops-heading">
+          <h3>Selected crops</h3>
+          <span id="crop-note" class="meta"></span>
+        </div>
+        <div id="crops" class="crop-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="viewer" aria-label="Expanded slide image">
+    <form method="dialog" class="close-viewer"><button type="submit" class="secondary">Close</button></form>
+    <img id="viewer-image" alt="">
+    <p id="viewer-caption"></p>
+  </dialog>
+</body>
+</html>

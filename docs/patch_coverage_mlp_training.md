@@ -6,7 +6,7 @@ This note describes the experiment that produced the patch-ranking MLP used in t
 
 The source is CAMELYON16: slide-level normal/tumor labels, whole-slide H&E images, tumor XML contours, and pixel-level masks. The split is made at the **slide level before crops are sampled**, so crops from one slide cannot land in both training and validation.
 
-Twenty development slides flagged as having non-exhaustive tumor annotations are excluded. On those slides, a mask pixel that is not marked tumor cannot safely be treated as known normal tissue. The remaining 250 slides are stratified by slide label and center with random seed 42:
+Twenty development slides flagged as having non-exhaustive tumor annotations are excluded. On those slides, a mask pixel that is not marked tumor cannot safely be treated as known normal tissue. The remaining 250 slides are stratified by reference class and acquisition center with random seed 42:
 
 | Partition | Slides | Normal | Tumor-positive |
 |---|---:|---:|---:|
@@ -72,7 +72,7 @@ where `z` is the standardized CONCH-Z feature, `y` is the crop’s tumor coverag
 
 ## 6. Select training duration without using the outer validation set
 
-The 200 training slides are split internally, again stratified by label and center and using seed 42, into 160 inner-training slides and 40 inner-validation slides. The MLP is trained on the 160 slides while inner-validation weighted MSE selects the epoch. Training uses AdamW, learning rate `0.001`, weight decay `0.0001`, batch size 256, a maximum of 100 epochs, and early-stopping patience 10. The selected checkpoint epoch was 14.
+The 200 training slides are split internally, again stratified by reference class and acquisition center and using seed 42, into 160 inner-training slides and 40 inner-validation slides. The MLP is trained on the 160 slides while inner-validation weighted MSE selects the epoch. Training uses AdamW, learning rate `0.001`, weight decay `0.0001`, batch size 256, a maximum of 100 epochs, and early-stopping patience 10. The selected checkpoint epoch was 14.
 
 The MLP is then reinitialized and trained from scratch on all 200 training slides for exactly 14 epochs. This final refit uses the full training partition while keeping epoch count fixed from the inner split. The separate 50-slide outer validation set remains untouched by fitting and epoch selection; it is used later to evaluate retrieval and, in a separate quantized-encoder phase, calibrate the selective GPT gate.
 
@@ -88,6 +88,7 @@ The source code is tracked in this repository:
 
 - `code/legacy_repo/patch_fraction_regression.py` — slide split, two-grid tissue candidates, mask-guided training crop sampling, CONCH-Z feature extraction/cache, target generation, and cache diagnostics.
 - `code/legacy_repo/train_patch_neural_head.py` — feature standardization, weighted MLP fitting, inner epoch selection, final refit, and validation metrics.
+- `code/legacy_repo/inspect_mlp_patch_dataset.py` — count the sampled patches and export example crops with their stored coordinates and mask coverage.
 - `code/legacy_repo/train_retrieval_study.py` — shared slide selection, incomplete-annotation exclusion, CONCH-Z preprocessing/encoding helpers, and dataset utilities.
 
 Use data, model weights, cache, and model output directories **outside the Git clone**. Example from the repository root after installing its dependencies and arranging local CAMELYON16 and gated CONCH-Z files:
@@ -106,7 +107,7 @@ python code/legacy_repo/train_patch_neural_head.py fit --head mlp \
   --cache "$CACHE_DIR" --output "$CACHE_DIR/neural_mlp_seed42" --device cpu
 ```
 
-`prepare` is the expensive stage: it reads slides, samples crops, runs CONCH-Z, and writes the feature cache. `fit` reads that cache and trains only the small MLP head; it does not reload slides or rerun CONCH-Z. The cache, slide data, model weights, and trained checkpoint are not included in Git. See the repository README for environment setup, data access/download, and storage cautions.
+`prepare` is the expensive stage: it reads slides, samples crops, runs CONCH-Z, and writes the feature cache. `fit` reads that cache and trains only the small MLP head; it does not reload slides or rerun CONCH-Z. The cache, slide data, model weights, and trained checkpoint are not included in Git. Follow the [main README](../README.md) for environment setup, data and model downloads, cache inspection, and test evaluation.
 
 ## What this experiment establishes—and what it does not
 
